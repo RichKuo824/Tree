@@ -219,6 +219,23 @@ export function createHandTracker({
       typeof overlayState.pinchHandIndex === 'number' ? overlayState.pinchHandIndex : -1;
     const palmIdx =
       typeof overlayState.palmHandIndex === 'number' ? overlayState.palmHandIndex : -1;
+    const formationActive = Boolean(overlayState.formationGestureActive);
+
+    // Glowing link line between both hands while performing a 2-hand formation gesture
+    if (formationActive && landmarksList.length >= 2) {
+      const p0 = projectLandmark(landmarksList[0][9] || landmarksList[0][0], tf, true);
+      const p1 = projectLandmark(landmarksList[1][9] || landmarksList[1][0], tf, true);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(155, 140, 255, 0.9)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
     landmarksList.forEach((landmarks, handIdx) => {
       const projected = landmarks.map((lm) => projectLandmark(lm, tf, true));

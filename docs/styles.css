@@ -1848,6 +1848,16 @@ body {
   border-color: rgba(66, 133, 244, 0.45);
 }
 
+.gesture-tip-badge[data-mode="formation"] {
+  background: rgba(155, 140, 255, 0.22);
+  border-color: rgba(155, 140, 255, 0.55);
+}
+
+.knob-state-pill[data-knob="formation"] {
+  background: rgba(155, 140, 255, 0.28);
+  color: var(--ink-primary);
+}
+
 /* =========================================
    Surprise Blind Box Modal
    ========================================= */

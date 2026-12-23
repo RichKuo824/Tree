@@ -22,6 +22,14 @@ const LABEL_MIN_HOLD_MS = 240;
 const TRACKING_GAP_RESET_MS = 280;
 const HAND_MATCH_MAX_DIST = 0.24;
 
+// Two-hand formation gesture tuning constants
+const FORMATION_COOLDOWN_MS = 1300;
+const FLIP_MIN_INTERVAL_MS = 180;
+const FLIP_TIMEOUT_MS = 2800;
+const FLIP_TARGET_COUNT = 3; // back-and-forth two full reversals (e.g. B->F->B->F)
+const FLIP_CROSS_DEADBAND = 0.12;
+const GALAXY_HOLD_SEC = 0.45;
+
 function dist2D(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
@@ -127,6 +135,61 @@ export function classifyHandPose(lms, prevPose = 'other') {
   return 'other';
 }
 
+/**
+ * Sideways-tolerant open hand check (works even when palms face outward/inward
+ * horizontally so 2D palm width shrinks while fingers stay extended).
+ */
+export function isOpenHandSideSafe(lms) {
+  if (!lms || lms.length < 21) return false;
+  const palmScale = getPalmScale(lms);
+  if (palmScale < 0.03) return false;
+  const extCount =
+    (isFingerExtended(lms, 6, 8, palmScale, true) ? 1 : 0) +
+    (isFingerExtended(lms, 10, 12, palmScale, true) ? 1 : 0) +
+    (isFingerExtended(lms, 14, 16, palmScale, true) ? 1 : 0) +
+    (isFingerExtended(lms, 18, 20, palmScale, true) ? 1 : 0);
+  return extCount >= 3;
+}
+
+/**
+ * Signed 2D palm normal proxy normalized by palmScale^2.
+ * Flips cleanly between + and - when turning between palm and back of hand.
+ */
+export function getPalmFacingCross(lms) {
+  if (!lms || lms.length < 18) return 0;
+  const palmScale = getPalmScale(lms);
+  if (palmScale < 0.03) return 0;
+  const w = lms[0];
+  const iM = lms[5];
+  const pM = lms[17];
+  const v1x = iM.x - w.x;
+  const v1y = iM.y - w.y;
+  const v2x = pM.x - w.x;
+  const v2y = pM.y - w.y;
+  return (v1x * v2y - v1y * v2x) / (palmScale * palmScale);
+}
+
+/**
+ * Thumb-index zoom pose (for 原子模型):
+ * Other fingers (middle/ring/pinky) stay mostly curled so it is 100% mutually
+ * exclusive from open-palm galaxy/gather gestures.
+ */
+export function isThumbIndexZoomHand(lms) {
+  if (!lms || lms.length < 21) return false;
+  const palmScale = getPalmScale(lms);
+  if (palmScale < 0.03) return false;
+
+  const curledOthers =
+    (isFingerCurled(lms, 10, 12, palmScale, true) ? 1 : 0) +
+    (isFingerCurled(lms, 14, 16, palmScale, true) ? 1 : 0) +
+    (isFingerCurled(lms, 18, 20, palmScale, true) ? 1 : 0);
+  if (curledOthers < 2) return false;
+
+  const idxExtended = isFingerExtended(lms, 6, 8, palmScale, true);
+  const spanRatio = dist2D(lms[4], lms[8]) / palmScale;
+  return idxExtended || spanRatio > 0.28;
+}
+
 export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
   const knob = createWristKnobController(initialKnobMode);
 
@@ -157,6 +220,26 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
   let lastLabelChangeMs = 0;
   let lastUpdateMs = 0;
 
+  // Two-hand formation gesture trackers
+  let formationCooldownUntil = 0;
+  let formationOverlayActive = false;
+
+  // Solar System (flip both hands back & forth twice)
+  let lastPairOrientation = 0;
+  let flipCount = 0;
+  let lastFlipMs = 0;
+
+  // Atom (two-hand thumb + index zoom out)
+  let zoomActive = false;
+  let zoomStartSpan = 0;
+  let zoomStartGap = 0;
+
+  // Galaxy (open palms moving slowly outward) & Gather (open palms closing until clap)
+  let prevHandDist = null;
+  let smoothHandDistVel = 0;
+  let galaxyExpandAccum = 0;
+  let seenOpenWideDist = 0;
+
   const setStableLabel = (mode, label, nowMs, urgent = false) => {
     if (urgent || mode === displayedMode || nowMs - lastLabelChangeMs >= LABEL_MIN_HOLD_MS) {
       displayedMode = mode;
@@ -176,6 +259,20 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
     palmHandIndex = -1;
   };
 
+  const resetFormationTrackers = () => {
+    formationOverlayActive = false;
+    lastPairOrientation = 0;
+    flipCount = 0;
+    lastFlipMs = 0;
+    zoomActive = false;
+    zoomStartSpan = 0;
+    zoomStartGap = 0;
+    prevHandDist = null;
+    smoothHandDistVel = 0;
+    galaxyExpandAccum = 0;
+    seenOpenWideDist = 0;
+  };
+
   const resetAll = () => {
     knob.reset();
     pinching = false;
@@ -183,6 +280,8 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
     pinchHandIndex = -1;
     resetFistGuard();
     resetPalm();
+    resetFormationTrackers();
+    formationCooldownUntil = 0;
     smoothWindX = 0;
     smoothSnowBoost = 0;
     displayedLabel = '待機中';
@@ -215,6 +314,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
         activeKnobHandIndex: knobState.activeHandIndex,
         pinchHandIndex: pinching ? pinchHandIndex : -1,
         palmHandIndex: palmActive ? palmHandIndex : -1,
+        formationGestureActive: formationOverlayActive,
         mode: displayedMode,
       };
     },
@@ -231,12 +331,14 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
         knob.reset();
         resetFistGuard();
         resetPalm();
+        resetFormationTrackers();
         pinching = false;
         pinchHandPos = null;
         pinchHandIndex = -1;
       }
 
       const safeHands = Array.isArray(hands) ? hands : [];
+      formationOverlayActive = false;
 
       if (safeHands.length === 0) {
         const justReleased = pinching;
@@ -249,6 +351,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
         // Disarm fist when hand leaves frame so re-entry fist never auto-fires
         resetFistGuard();
         resetPalm();
+        resetFormationTrackers();
 
         // Gently decay wind back to normal
         smoothWindX *= Math.exp(-dt * 3.8);
@@ -274,6 +377,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
           knobState: knobRes.state,
           activeKnobHandIndex: -1,
           triggerLight: false,
+          formationChange: null,
           pinch: {
             active: false,
             x: pinchX,
@@ -290,6 +394,202 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
             windX: smoothWindX,
           },
         };
+      }
+
+      // =====================================================
+      // PRIORITY 0: Two-Hand Formation Switching Gestures
+      // 1. 太陽系 (solar):  雙手手背來回翻轉兩次
+      // 2. 原子   (atom):   雙手食指與拇指放大
+      // 3. 星河   (galaxy): 雙手手心朝外慢慢移動
+      // 4. 聚攏   (gather): 雙手手心朝內緩慢移動直到合掌
+      // =====================================================
+      if (safeHands.length >= 2 && !pinching && knob.getDebugState().state !== 'locked') {
+        const sorted = [safeHands[0], safeHands[1]].sort((a, b) => a[0].x - b[0].x);
+        const hA = sorted[0];
+        const hB = sorted[1];
+        const palmA = getPalmScale(hA);
+        const palmB = getPalmScale(hB);
+        const bothOpenSide = isOpenHandSideSafe(hA) && isOpenHandSideSafe(hB);
+        const bothZoom = !bothOpenSide && isThumbIndexZoomHand(hA) && isThumbIndexZoomHand(hB);
+        const coolingDown = nowMs < formationCooldownUntil;
+
+        const makeFormationResult = (formationChange, mode, label, urgent = false) => {
+          knob.reset();
+          resetPalm();
+          fistLatched = true;
+          smoothWindX *= Math.exp(-dt * 4.5);
+          smoothSnowBoost *= Math.exp(-dt * 4.0);
+          setStableLabel(mode, label, nowMs, urgent);
+          return {
+            mode: displayedMode,
+            label: displayedLabel,
+            rotationDelta: 0,
+            knobState: 'idle',
+            activeKnobHandIndex: -1,
+            triggerLight: false,
+            formationChange,
+            pinch: {
+              active: false,
+              x: pinchX,
+              y: pinchY,
+              handIndex: -1,
+              justStarted: false,
+              justReleased: false,
+              releaseX: pinchX,
+              releaseY: pinchY,
+            },
+            wind: {
+              active: Math.abs(smoothWindX) > 0.02 || smoothSnowBoost > 0.02,
+              snowBoost: smoothSnowBoost,
+              windX: smoothWindX,
+            },
+          };
+        };
+
+        // --- Gesture A: 原子模型 (two-hand thumb + index zoom out) ---
+        if (bothZoom && !coolingDown) {
+          const spanAvg =
+            (dist2D(hA[4], hA[8]) / palmA + dist2D(hB[4], hB[8]) / palmB) / 2;
+          const midA = { x: (hA[4].x + hA[8].x) / 2, y: (hA[4].y + hA[8].y) / 2 };
+          const midB = { x: (hB[4].x + hB[8].x) / 2, y: (hB[4].y + hB[8].y) / 2 };
+          const gap = dist2D(midA, midB);
+          formationOverlayActive = true;
+
+          if (!zoomActive) {
+            zoomActive = true;
+            zoomStartSpan = spanAvg;
+            zoomStartGap = gap;
+            return makeFormationResult(null, 'formation', '⚛️ 雙指放大中… → 原子模型');
+          }
+
+          if (spanAvg < zoomStartSpan) zoomStartSpan = spanAvg;
+          if (gap < zoomStartGap) zoomStartGap = gap;
+
+          const spanDelta = spanAvg - zoomStartSpan;
+          const gapDelta = gap - zoomStartGap;
+          if (spanDelta >= 0.42 || gapDelta >= 0.16) {
+            resetFormationTrackers();
+            formationCooldownUntil = nowMs + FORMATION_COOLDOWN_MS;
+            return makeFormationResult('atom', 'formation', '⚛️ 已切換：原子模型', true);
+          }
+          return makeFormationResult(null, 'formation', '⚛️ 雙指放大中… → 原子模型');
+        } else {
+          zoomActive = false;
+        }
+
+        // --- Gesture B/C/D on two open hands: Solar flip, Galaxy expand, Gather clap ---
+        if (bothOpenSide && !coolingDown) {
+          const handDist = dist2D(hA[0], hB[0]);
+          const palmCenterA = { x: (hA[0].x + hA[9].x) / 2, y: (hA[0].y + hA[9].y) / 2 };
+          const palmCenterB = { x: (hB[0].x + hB[9].x) / 2, y: (hB[0].y + hB[9].y) / 2 };
+          const palmGap = dist2D(palmCenterA, palmCenterB);
+
+          // 1) Solar System: synchronized palm/back flips twice back-and-forth
+          const cA = getPalmFacingCross(hA);
+          const cB = getPalmFacingCross(hB);
+          if (Math.abs(cA) >= FLIP_CROSS_DEADBAND && Math.abs(cB) >= FLIP_CROSS_DEADBAND) {
+            const sA = Math.sign(cA);
+            const sB = Math.sign(cB);
+            if (sA === -sB) {
+              const pairOrient = sA;
+              if (lastPairOrientation === 0) {
+                lastPairOrientation = pairOrient;
+              } else if (
+                pairOrient !== lastPairOrientation &&
+                nowMs - lastFlipMs >= FLIP_MIN_INTERVAL_MS
+              ) {
+                if (flipCount > 0 && nowMs - lastFlipMs > FLIP_TIMEOUT_MS) {
+                  flipCount = 0;
+                }
+                lastPairOrientation = pairOrient;
+                lastFlipMs = nowMs;
+                flipCount += 1;
+                formationOverlayActive = true;
+
+                if (flipCount >= FLIP_TARGET_COUNT) {
+                  resetFormationTrackers();
+                  formationCooldownUntil = nowMs + FORMATION_COOLDOWN_MS;
+                  return makeFormationResult('solar', 'formation', '🪐 已切換：太陽系模型', true);
+                }
+                return makeFormationResult(
+                  null,
+                  'formation',
+                  `🪐 雙手翻轉 ${flipCount} / ${FLIP_TARGET_COUNT} → 太陽系`,
+                  true
+                );
+              }
+            }
+          }
+          if (flipCount > 0 && nowMs - lastFlipMs > FLIP_TIMEOUT_MS) {
+            flipCount = 0;
+          }
+
+          // Smooth inter-hand velocity for slow outward (galaxy) vs slow inward clap (gather)
+          if (prevHandDist === null) {
+            prevHandDist = handDist;
+            smoothHandDistVel = 0;
+            seenOpenWideDist = Math.max(seenOpenWideDist, handDist);
+          } else {
+            const rawVel = (handDist - prevHandDist) / dt;
+            smoothHandDistVel += (rawVel - smoothHandDistVel) * 0.35;
+            prevHandDist = handDist;
+            if (handDist > seenOpenWideDist) seenOpenWideDist = handDist;
+          }
+
+          // 2) Gather (聚攏): slowly move inward until palms meet (合掌)
+          if (seenOpenWideDist >= 0.28 && (handDist <= 0.18 || palmGap <= 0.16)) {
+            resetFormationTrackers();
+            formationCooldownUntil = nowMs + FORMATION_COOLDOWN_MS;
+            return makeFormationResult('gather', 'formation', '🙏 已切換：聚攏聖誕樹', true);
+          }
+
+          // 3) Galaxy (星河): slowly move both open palms outward
+          if (smoothHandDistVel > 0.05 && smoothHandDistVel < 1.25 && handDist >= 0.34) {
+            galaxyExpandAccum += dt;
+            formationOverlayActive = true;
+            if (galaxyExpandAccum >= GALAXY_HOLD_SEC) {
+              resetFormationTrackers();
+              formationCooldownUntil = nowMs + FORMATION_COOLDOWN_MS;
+              return makeFormationResult('galaxy', 'formation', '🌌 已切換：星河模型', true);
+            }
+            return makeFormationResult(null, 'formation', '🌌 雙手向外展開… → 星河');
+          } else {
+            galaxyExpandAccum = Math.max(0, galaxyExpandAccum - dt * 1.4);
+          }
+
+          if (flipCount > 0) {
+            formationOverlayActive = true;
+            return makeFormationResult(
+              null,
+              'formation',
+              `🪐 雙手翻轉 ${flipCount} / ${FLIP_TARGET_COUNT} → 太陽系`
+            );
+          }
+          if (seenOpenWideDist >= 0.28 && smoothHandDistVel < -0.05 && handDist < 0.48) {
+            formationOverlayActive = true;
+            return makeFormationResult(null, 'formation', '🙏 緩慢合掌中… → 聚攏聖誕樹');
+          }
+        } else {
+          prevHandDist = null;
+          smoothHandDistVel = 0;
+          galaxyExpandAccum = 0;
+          if (!bothOpenSide) {
+            seenOpenWideDist = 0;
+            if (nowMs - lastFlipMs > FLIP_TIMEOUT_MS) flipCount = 0;
+          }
+        }
+      } else {
+        prevHandDist = null;
+        smoothHandDistVel = 0;
+        galaxyExpandAccum = 0;
+        zoomActive = false;
+        if (safeHands.length < 2) {
+          seenOpenWideDist = 0;
+          if (nowMs - lastFlipMs > FLIP_TIMEOUT_MS) {
+            flipCount = 0;
+            lastPairOrientation = 0;
+          }
+        }
       }
 
       // Classify each visible hand
@@ -356,6 +656,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
           knobState: 'idle',
           activeKnobHandIndex: -1,
           triggerLight: false,
+          formationChange: null,
           pinch: {
             active: true,
             x: pinchX,
@@ -389,6 +690,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
           knobState: 'idle',
           activeKnobHandIndex: -1,
           triggerLight: false,
+          formationChange: null,
           pinch: {
             active: false,
             x: releaseX,
@@ -424,6 +726,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
           knobState: knobRes.state,
           activeKnobHandIndex: knobRes.activeHandIndex,
           triggerLight: false,
+          formationChange: null,
           pinch: {
             active: false,
             x: pinchX,
@@ -472,6 +775,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
           knobState: knobRes.state,
           activeKnobHandIndex: -1,
           triggerLight: true,
+          formationChange: null,
           pinch: {
             active: false,
             x: pinchX,
@@ -532,6 +836,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
           knobState: knobRes.state,
           activeKnobHandIndex: -1,
           triggerLight: false,
+          formationChange: null,
           pinch: {
             active: false,
             x: pinchX,
@@ -574,6 +879,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
         knobState: knobRes.state,
         activeKnobHandIndex: -1,
         triggerLight: false,
+        formationChange: null,
         pinch: {
           active: false,
           x: pinchX,

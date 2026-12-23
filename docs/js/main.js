@@ -31,6 +31,8 @@ const btnLights = document.getElementById('btnLights');
 const btnLightMode = document.getElementById('btnLightMode');
 const btnGather = document.getElementById('btnGather');
 const btnGalaxy = document.getElementById('btnGalaxy');
+const btnSolar = document.getElementById('btnSolar');
+const btnAtom = document.getElementById('btnAtom');
 const btnAutoRotate = document.getElementById('btnAutoRotate');
 const btnResetView = document.getElementById('btnResetView');
 const paletteBtns = Array.from(document.querySelectorAll('[data-theme-btn]'));
@@ -161,8 +163,17 @@ function syncGestureUI(mode, label, knobState) {
   lastUIStateKey = key;
 
   if (knobStatePill) {
-    knobStatePill.setAttribute('data-knob', knobState === 'locked' ? 'locked' : knobState === 'coasting' ? 'coasting' : 'idle');
-    if (mode === 'pinch') knobStatePill.textContent = '捏合掛飾';
+    const pillAttr =
+      mode === 'formation'
+        ? 'formation'
+        : knobState === 'locked'
+          ? 'locked'
+          : knobState === 'coasting'
+            ? 'coasting'
+            : 'idle';
+    knobStatePill.setAttribute('data-knob', pillAttr);
+    if (mode === 'formation') knobStatePill.textContent = '切換模型';
+    else if (mode === 'pinch') knobStatePill.textContent = '捏合掛飾';
     else if (knobState === 'locked') knobStatePill.textContent = '旋鈕鎖定';
     else if (mode === 'fist') knobStatePill.textContent = '握拳切燈';
     else if (mode === 'palm') knobStatePill.textContent = '張掌風雪';
@@ -172,7 +183,10 @@ function syncGestureUI(mode, label, knobState) {
 
   if (gestureTipBadge && gestureTipIcon && gestureTipText) {
     gestureTipBadge.setAttribute('data-mode', mode || 'idle');
-    if (mode === 'pinch') {
+    if (mode === 'formation') {
+      gestureTipIcon.textContent = '✨';
+      gestureTipText.textContent = label || '雙手切換模型中…';
+    } else if (mode === 'pinch') {
       gestureTipIcon.textContent = '🤏';
       gestureTipText.textContent = label || '捏合掛飾中 · 放開即吸附';
     } else if (mode === 'knob') {
@@ -263,6 +277,12 @@ const handTracker = createHandTracker({
     if (!activeActionsRef) return;
     const res = gestureEngine.update(hands, nowMs);
     syncGestureUI(res.mode, res.label, res.knobState);
+
+    // 0. Two-hand formation switch (gather / galaxy / solar / atom)
+    if (res.formationChange) {
+      activeActionsRef.setFormation(res.formationChange);
+      sfx.playLight();
+    }
 
     // 1. Pinch-to-hang ornament preview & single drop on release
     if (res.pinch.active) {
@@ -491,16 +511,19 @@ function syncUIState(state, extra = {}) {
     btnLightMode.textContent = `燈串：${state.lightMode.label}`;
   }
 
-  // Formation buttons
-  const isGalaxy = state.formation === 'galaxy';
-  if (btnGather) {
-    btnGather.classList.toggle('is-active', !isGalaxy);
-    btnGather.setAttribute('aria-pressed', String(!isGalaxy));
-  }
-  if (btnGalaxy) {
-    btnGalaxy.classList.toggle('is-active', isGalaxy);
-    btnGalaxy.setAttribute('aria-pressed', String(isGalaxy));
-  }
+  // Formation buttons (聚攏 / 星河 / 太陽系 / 原子)
+  const formMap = [
+    [btnGather, 'gather'],
+    [btnGalaxy, 'galaxy'],
+    [btnSolar, 'solar'],
+    [btnAtom, 'atom'],
+  ];
+  formMap.forEach(([btn, key]) => {
+    if (!btn) return;
+    const active = state.formation === key;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
 
   // Auto-rotate button
   if (btnAutoRotate) {
@@ -893,6 +916,8 @@ async function bootstrap() {
     }
     if (btnGather) btnGather.addEventListener('click', () => actions.setFormation('gather'));
     if (btnGalaxy) btnGalaxy.addEventListener('click', () => actions.setFormation('galaxy'));
+    if (btnSolar) btnSolar.addEventListener('click', () => actions.setFormation('solar'));
+    if (btnAtom) btnAtom.addEventListener('click', () => actions.setFormation('atom'));
     if (btnAutoRotate) btnAutoRotate.addEventListener('click', () => actions.toggleAutoRotate());
     if (btnResetView) btnResetView.addEventListener('click', () => actions.resetAll());
 

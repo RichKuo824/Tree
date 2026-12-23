@@ -436,9 +436,194 @@ export function createTreeScene(canvas, options = {}) {
     PALETTE_DEFS.aurora.tipFrost
   );
 
+  // =====================================================
+  // 2b. Solar System (太陽系) & Atom (原子) GPU Morph Targets
+  // =====================================================
+  const solarLocalOffsets = new Float32Array(foliageCount * 3);
+  const solarOrbitMeta = new Float32Array(foliageCount * 4); // (radius, baseAngle, speed, yOffset)
+  const solarColors = new Float32Array(foliageCount * 3);
+
+  const atomLocalOffsets = new Float32Array(foliageCount * 3);
+  const atomOrbitMeta = new Float32Array(foliageCount * 4); // (shellIdx or -1 for nucleus, basePhase, speed, electronFlag)
+  const atomColors = new Float32Array(foliageCount * 3);
+
+  // 8 planets around Sun: [orbitRadius, planetRadius, speed, baseAngle, colors[], hasRing]
+  const SOLAR_PLANETS = [
+    { r: 0.96, size: 0.08, speed: 1.55, angle: 0.4, cols: [0x9aa0a6, 0xc4beb4], ring: false },   // Mercury
+    { r: 1.28, size: 0.12, speed: 1.18, angle: 2.0, cols: [0xf5d79b, 0xe0a958], ring: false },   // Venus
+    { r: 1.66, size: 0.135, speed: 0.92, angle: 3.7, cols: [0x4285f4, 0x34a853, 0xffffff], ring: false }, // Earth
+    { r: 2.04, size: 0.11, speed: 0.74, angle: 5.1, cols: [0xea4335, 0xc95b3c], ring: false },   // Mars
+    { r: 2.58, size: 0.28, speed: 0.48, angle: 1.1, cols: [0xe6b87c, 0xc98a4f, 0xfff0d4], ring: false }, // Jupiter
+    { r: 3.16, size: 0.22, speed: 0.36, angle: 4.15, cols: [0xf3d796, 0xd4b06a], ring: true },   // Saturn + ring!
+    { r: 3.64, size: 0.15, speed: 0.26, angle: 2.6, cols: [0x5ce1e6, 0x9ef5f7], ring: false },   // Uranus
+    { r: 4.02, size: 0.145, speed: 0.2, angle: 5.75, cols: [0x3b6ef5, 0x6ea8ff], ring: false },  // Neptune
+  ];
+  const sunCols = [0xfff6b8, 0xfbbc05, 0xff9800, 0xea4335].map((h) => new THREE.Color(h));
+  const planetColObjs = SOLAR_PLANETS.map((p) => p.cols.map((h) => new THREE.Color(h)));
+  const orbitRingColor = new THREE.Color(0x9ec5f8);
+  const saturnRingColor = new THREE.Color(0xf7e3b5);
+
+  const nucProtonCol = new THREE.Color(0xea4335);
+  const nucNeutronCol = new THREE.Color(0x4285f4);
+  const nucGlowCol = new THREE.Color(0xfbbc05);
+  const shellCols = [
+    new THREE.Color(0x4285f4),
+    new THREE.Color(0x34f5b5),
+    new THREE.Color(0x9b8cff),
+  ];
+  const electronCol = new THREE.Color(0xfff59d);
+
+  const solarSunEnd = Math.floor(foliageCount * 0.18);
+  const solarPlanetsEnd = Math.floor(foliageCount * 0.68);
+  const planetCountTotal = solarPlanetsEnd - solarSunEnd;
+
+  const atomNucEnd = Math.floor(foliageCount * 0.2);
+  const atomShellEnd = Math.floor(foliageCount * 0.78);
+
+  const randSphereOffset = (rad) => {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    const rr = Math.pow(Math.random(), 0.42) * rad;
+    return [
+      rr * Math.sin(phi) * Math.cos(theta),
+      rr * Math.cos(phi),
+      rr * Math.sin(phi) * Math.sin(theta),
+    ];
+  };
+
+  for (let i = 0; i < foliageCount; i += 1) {
+    // --- Solar System ---
+    if (i < solarSunEnd) {
+      const [ox, oy, oz] = randSphereOffset(0.54);
+      solarLocalOffsets[i * 3] = ox;
+      solarLocalOffsets[i * 3 + 1] = oy;
+      solarLocalOffsets[i * 3 + 2] = oz;
+      solarOrbitMeta[i * 4] = 0;
+      solarOrbitMeta[i * 4 + 1] = 0;
+      solarOrbitMeta[i * 4 + 2] = 0;
+      solarOrbitMeta[i * 4 + 3] = 0;
+      const distNorm = Math.min(1, Math.hypot(ox, oy, oz) / 0.54);
+      const cIdx = Math.min(sunCols.length - 1, Math.floor(distNorm * sunCols.length));
+      solarColors[i * 3] = sunCols[cIdx].r;
+      solarColors[i * 3 + 1] = sunCols[cIdx].g;
+      solarColors[i * 3 + 2] = sunCols[cIdx].b;
+    } else if (i < solarPlanetsEnd) {
+      // Weight larger planets slightly more
+      const weights = [0.06, 0.09, 0.13, 0.09, 0.22, 0.24, 0.09, 0.08];
+      const frac = (i - solarSunEnd) / Math.max(1, planetCountTotal);
+      let acc = 0;
+      let pIdx = 0;
+      for (let k = 0; k < weights.length; k += 1) {
+        acc += weights[k];
+        if (frac <= acc) {
+          pIdx = k;
+          break;
+        }
+      }
+      const planet = SOLAR_PLANETS[pIdx];
+      const isSaturnRing = planet.ring && Math.random() < 0.44;
+      if (isSaturnRing) {
+        const ra = Math.random() * Math.PI * 2;
+        const rr = planet.size * (1.42 + Math.random() * 0.85);
+        const tilt = 0.42;
+        const rx = Math.cos(ra) * rr;
+        const rz = Math.sin(ra) * rr;
+        solarLocalOffsets[i * 3] = rx;
+        solarLocalOffsets[i * 3 + 1] = rz * Math.sin(tilt) + (Math.random() - 0.5) * 0.018;
+        solarLocalOffsets[i * 3 + 2] = rz * Math.cos(tilt);
+        solarColors[i * 3] = saturnRingColor.r;
+        solarColors[i * 3 + 1] = saturnRingColor.g;
+        solarColors[i * 3 + 2] = saturnRingColor.b;
+      } else {
+        const [ox, oy, oz] = randSphereOffset(planet.size);
+        solarLocalOffsets[i * 3] = ox;
+        solarLocalOffsets[i * 3 + 1] = oy;
+        solarLocalOffsets[i * 3 + 2] = oz;
+        const pCols = planetColObjs[pIdx];
+        const col = pCols[i % pCols.length];
+        solarColors[i * 3] = col.r;
+        solarColors[i * 3 + 1] = col.g;
+        solarColors[i * 3 + 2] = col.b;
+      }
+      solarOrbitMeta[i * 4] = planet.r;
+      solarOrbitMeta[i * 4 + 1] = planet.angle;
+      solarOrbitMeta[i * 4 + 2] = planet.speed;
+      solarOrbitMeta[i * 4 + 3] = Math.sin(pIdx * 1.7) * 0.08;
+    } else {
+      // Crisp dotted orbital tracks + subtle asteroid belt
+      const isBelt = Math.random() < 0.24;
+      const trackR = isBelt
+        ? 2.26 + Math.random() * 0.14
+        : SOLAR_PLANETS[i % SOLAR_PLANETS.length].r;
+      const trackA = Math.random() * Math.PI * 2;
+      solarLocalOffsets[i * 3] = 0;
+      solarLocalOffsets[i * 3 + 1] = (Math.random() - 0.5) * (isBelt ? 0.08 : 0.02);
+      solarLocalOffsets[i * 3 + 2] = 0;
+      solarOrbitMeta[i * 4] = trackR;
+      solarOrbitMeta[i * 4 + 1] = trackA;
+      solarOrbitMeta[i * 4 + 2] = isBelt ? 0.24 : 0.02;
+      solarOrbitMeta[i * 4 + 3] = 0;
+      solarColors[i * 3] = isBelt ? 0.78 : orbitRingColor.r;
+      solarColors[i * 3 + 1] = isBelt ? 0.72 : orbitRingColor.g;
+      solarColors[i * 3 + 2] = isBelt ? 0.62 : orbitRingColor.b;
+    }
+
+    // --- Atom Model ---
+    if (i < atomNucEnd) {
+      const [ox, oy, oz] = randSphereOffset(0.42);
+      atomLocalOffsets[i * 3] = ox;
+      atomLocalOffsets[i * 3 + 1] = oy;
+      atomLocalOffsets[i * 3 + 2] = oz;
+      atomOrbitMeta[i * 4] = -1; // nucleus
+      atomOrbitMeta[i * 4 + 1] = 0;
+      atomOrbitMeta[i * 4 + 2] = 0;
+      atomOrbitMeta[i * 4 + 3] = 0;
+      const nc = i % 5 === 0 ? nucGlowCol : i % 2 === 0 ? nucProtonCol : nucNeutronCol;
+      atomColors[i * 3] = nc.r;
+      atomColors[i * 3 + 1] = nc.g;
+      atomColors[i * 3 + 2] = nc.b;
+    } else if (i < atomShellEnd) {
+      const shellIdx = i % 3;
+      const phase = Math.random() * Math.PI * 2;
+      atomLocalOffsets[i * 3] = (Math.random() - 0.5) * 0.04;
+      atomLocalOffsets[i * 3 + 1] = (Math.random() - 0.5) * 0.04;
+      atomLocalOffsets[i * 3 + 2] = (Math.random() - 0.5) * 0.04;
+      atomOrbitMeta[i * 4] = shellIdx;
+      atomOrbitMeta[i * 4 + 1] = phase;
+      atomOrbitMeta[i * 4 + 2] = 0.05; // slow shimmer along ring
+      atomOrbitMeta[i * 4 + 3] = 0; // ring dust
+      const sc = shellCols[shellIdx];
+      atomColors[i * 3] = sc.r;
+      atomColors[i * 3 + 1] = sc.g;
+      atomColors[i * 3 + 2] = sc.b;
+    } else {
+      // 6 glowing electron clusters (2 per shell, 180° apart!)
+      const eIdx = i % 6;
+      const shellIdx = eIdx % 3;
+      const basePhase = (Math.floor(eIdx / 3) * Math.PI) + shellIdx * 0.7;
+      const [ox, oy, oz] = randSphereOffset(0.145);
+      atomLocalOffsets[i * 3] = ox;
+      atomLocalOffsets[i * 3 + 1] = oy;
+      atomLocalOffsets[i * 3 + 2] = oz;
+      atomOrbitMeta[i * 4] = shellIdx;
+      atomOrbitMeta[i * 4 + 1] = basePhase;
+      atomOrbitMeta[i * 4 + 2] = 1.9 + shellIdx * 0.35; // zippy electron orbit!
+      atomOrbitMeta[i * 4 + 3] = 1; // electron flag
+      atomColors[i * 3] = electronCol.r;
+      atomColors[i * 3 + 1] = electronCol.g;
+      atomColors[i * 3 + 2] = electronCol.b;
+    }
+  }
+
   const foliageGeo = new THREE.BufferGeometry();
   foliageGeo.setAttribute('position', new THREE.BufferAttribute(treePositions, 3));
   foliageGeo.setAttribute('aGalaxyPos', new THREE.BufferAttribute(galaxyPositions, 3));
+  foliageGeo.setAttribute('aSolarOffset', new THREE.BufferAttribute(solarLocalOffsets, 3));
+  foliageGeo.setAttribute('aSolarOrbit', new THREE.BufferAttribute(solarOrbitMeta, 4));
+  foliageGeo.setAttribute('aSolarColor', new THREE.BufferAttribute(solarColors, 3));
+  foliageGeo.setAttribute('aAtomOffset', new THREE.BufferAttribute(atomLocalOffsets, 3));
+  foliageGeo.setAttribute('aAtomOrbit', new THREE.BufferAttribute(atomOrbitMeta, 4));
+  foliageGeo.setAttribute('aAtomColor', new THREE.BufferAttribute(atomColors, 3));
   foliageGeo.setAttribute('aColorClassic', new THREE.BufferAttribute(colorsClassic, 3));
   foliageGeo.setAttribute('aColorChampagne', new THREE.BufferAttribute(colorsChampagne, 3));
   foliageGeo.setAttribute('aColorAurora', new THREE.BufferAttribute(colorsAurora, 3));
@@ -449,7 +634,10 @@ export function createTreeScene(canvas, options = {}) {
   const foliageMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uMorph: { value: 0 },
+      uWGather: { value: 1 },
+      uWGalaxy: { value: 0 },
+      uWSolar: { value: 0 },
+      uWAtom: { value: 0 },
       uWClassic: { value: 1 },
       uWChampagne: { value: 0 },
       uWAurora: { value: 0 },
@@ -458,6 +646,12 @@ export function createTreeScene(canvas, options = {}) {
     },
     vertexShader: /* glsl */ `
       attribute vec3 aGalaxyPos;
+      attribute vec3 aSolarOffset;
+      attribute vec4 aSolarOrbit;
+      attribute vec3 aSolarColor;
+      attribute vec3 aAtomOffset;
+      attribute vec4 aAtomOrbit;
+      attribute vec3 aAtomColor;
       attribute vec3 aColorClassic;
       attribute vec3 aColorChampagne;
       attribute vec3 aColorAurora;
@@ -469,49 +663,91 @@ export function createTreeScene(canvas, options = {}) {
       varying float vAlpha;
 
       uniform float uTime;
-      uniform float uMorph;
+      uniform float uWGather;
+      uniform float uWGalaxy;
+      uniform float uWSolar;
+      uniform float uWAtom;
       uniform float uWClassic;
       uniform float uWChampagne;
       uniform float uWAurora;
       uniform float uMotionScale;
       uniform float uPixelRatio;
 
+      vec3 rotateZ(vec3 v, float a) {
+        float c = cos(a); float s = sin(a);
+        return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+      }
+
+      vec3 rotateX(vec3 v, float a) {
+        float c = cos(a); float s = sin(a);
+        return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+      }
+
       void main() {
-        vColor =
+        vec3 baseThemeColor =
           aColorClassic * uWClassic +
           aColorChampagne * uWChampagne +
           aColorAurora * uWAurora;
 
-        // Slight per-particle stagger so expanding/gathering flows organically
-        float stagger = aRandom * 0.24;
-        float m = clamp((uMorph - stagger) / (1.0 - 0.24), 0.0, 1.0);
-        float eased = m * m * (3.0 - 2.0 * m);
+        // Blend theme color with authentic Solar System / Atom colors
+        vec3 themeOrGalaxy = baseThemeColor * (uWGather + uWGalaxy);
+        vColor = clamp(themeOrGalaxy + aSolarColor * uWSolar + aAtomColor * uWAtom, 0.0, 1.0);
 
-        vec3 pos = mix(position, aGalaxyPos, eased);
+        vec3 center = vec3(0.0, 2.55, 0.0);
 
-        // Swirling spiral drift during transition & gentle orbit in galaxy mode
-        float swirl = sin(eased * 3.14159265) * 1.15 * uMotionScale;
-        float orbit = eased * uTime * (0.14 + aRandom * 0.08) * uMotionScale;
-        float rotAngle = swirl + orbit;
-        float cs = cos(rotAngle);
-        float sn = sin(rotAngle);
-        vec2 xz = vec2(pos.x * cs - pos.z * sn, pos.x * sn + pos.z * cs);
-        pos.x = xz.x;
-        pos.z = xz.y;
+        // 1. Gather (Tree)
+        vec3 treeP = position;
+        float swayAmt = uWGather * clamp((treeP.y - 0.85) / 4.0, 0.0, 1.0) * uMotionScale;
+        treeP.x += sin(uTime * 0.9 + treeP.y * 1.15 + aPhase * 0.25) * 0.018 * swayAmt;
+        treeP.z += cos(uTime * 0.75 + treeP.y * 0.9 + aPhase * 0.2) * 0.014 * swayAmt;
 
-        // Gentle breeze sway when in tree form
-        float swayAmt = (1.0 - eased) * clamp((pos.y - 0.85) / 4.0, 0.0, 1.0) * uMotionScale;
-        pos.x += sin(uTime * 0.9 + pos.y * 1.15 + aPhase * 0.25) * 0.018 * swayAmt;
-        pos.z += cos(uTime * 0.75 + pos.y * 0.9 + aPhase * 0.2) * 0.014 * swayAmt;
+        // 2. Galaxy
+        vec3 galP = aGalaxyPos;
+        float galAngle = uTime * (0.14 + aRandom * 0.08) * uMotionScale;
+        float gcs = cos(galAngle); float gsn = sin(galAngle);
+        galP.xz = vec2(galP.x * gcs - galP.z * gsn, galP.x * gsn + galP.z * gcs);
 
-        // Subtle shimmer
+        // 3. Solar System (Kepler-like orbiting planets on tilted ecliptic)
+        float sAng = aSolarOrbit.y + uTime * aSolarOrbit.z * uMotionScale;
+        vec3 sRel = vec3(cos(sAng) * aSolarOrbit.x, aSolarOrbit.w, sin(sAng) * aSolarOrbit.x) + aSolarOffset;
+        sRel = rotateX(sRel, 0.28);
+        vec3 solP = center + sRel;
+
+        // 4. Atom Model (nucleus + 3 intersecting tilted elliptical electron shells + fast electrons)
+        vec3 aRel;
+        if (aAtomOrbit.x < -0.5) {
+          aRel = aAtomOffset * (1.0 + 0.06 * sin(uTime * 4.5 + aPhase) * uMotionScale);
+        } else {
+          float shellIdx = aAtomOrbit.x;
+          float ang = aAtomOrbit.y + uTime * aAtomOrbit.z * uMotionScale;
+          vec3 orb = vec3(cos(ang) * 2.55, 0.0, sin(ang) * 1.08) + aAtomOffset;
+          float zTilt = shellIdx * 1.0471975; // 0, 60°, 120°
+          float xTilt = 0.42 + shellIdx * 0.14;
+          orb = rotateX(orb, xTilt);
+          orb = rotateZ(orb, zTilt);
+          aRel = orb;
+        }
+        vec3 atomP = center + aRel;
+
+        // Smooth 4-way morph blend
+        float wSum = max(0.0001, uWGather + uWGalaxy + uWSolar + uWAtom);
+        vec3 pos = (treeP * uWGather + galP * uWGalaxy + solP * uWSolar + atomP * uWAtom) / wSum;
+
+        // Gentle transition swirl when moving between formations
+        float nonTree = clamp(1.0 - uWGather, 0.0, 1.0);
+        float midTrans = max(0.0, 1.0 - max(max(uWGather, uWGalaxy), max(uWSolar, uWAtom)));
+        float swirl = midTrans * 1.4 * uMotionScale;
+        float scs = cos(swirl); float ssn = sin(swirl);
+        pos.xz = vec2(pos.x * scs - pos.z * ssn, pos.x * ssn + pos.z * scs);
+
         float shimmer = sin(uTime * 1.9 + aPhase) * uMotionScale;
-        float sizeScale = mix(1.0, 1.16, eased) * (1.0 + 0.14 * shimmer);
+        float electronBoost = (aAtomOrbit.w > 0.5 ? uWAtom * 0.55 : 0.0);
+        float sizeScale = mix(1.0, 1.15, nonTree) * (1.0 + electronBoost) * (1.0 + 0.13 * shimmer);
 
         vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-        gl_PointSize = min(38.0, aSize * sizeScale * uPixelRatio * (8.2 / max(1.5, -mvPosition.z)));
+        gl_PointSize = min(42.0, aSize * sizeScale * uPixelRatio * (8.2 / max(1.5, -mvPosition.z)));
         gl_Position = projectionMatrix * mvPosition;
-        vAlpha = mix(0.88, 0.94, eased) + 0.1 * shimmer;
+        vAlpha = mix(0.88, 0.96, nonTree) + 0.08 * shimmer;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -1303,7 +1539,9 @@ export function createTreeScene(canvas, options = {}) {
   let snowFallOffset = 0;
   let snowWindOffset = 0;
 
-  let formation = 'gather'; // 'gather' | 'galaxy'
+  let formation = 'gather'; // 'gather' | 'galaxy' | 'solar' | 'atom'
+  const FORMATION_KEYS = ['gather', 'galaxy', 'solar', 'atom'];
+  const formationWeights = { gather: 1, galaxy: 0, solar: 0, atom: 0 };
   let morphCurrent = 0;
   let morphTarget = 0;
 
@@ -1455,13 +1693,22 @@ export function createTreeScene(canvas, options = {}) {
     const colorRate = 1 - Math.exp(-delta * (reducedMotion ? 8.0 : 3.2));
     const lightRate = 1 - Math.exp(-delta * 4.2);
 
-    // 1. Morph tree <-> galaxy
-    morphCurrent += (morphTarget - morphCurrent) * morphRate;
-    if (Math.abs(morphTarget - morphCurrent) < 0.001) {
-      morphCurrent = morphTarget;
-    }
+    // 1. Smooth 4-way morph weights: gather <-> galaxy <-> solar <-> atom
+    FORMATION_KEYS.forEach((key) => {
+      const goal = key === formation ? 1 : 0;
+      formationWeights[key] += (goal - formationWeights[key]) * morphRate;
+      if (Math.abs(goal - formationWeights[key]) < 0.001) {
+        formationWeights[key] = goal;
+      }
+    });
+    morphTarget = formation === 'gather' ? 0 : 1;
+    morphCurrent = 1 - formationWeights.gather;
+
     foliageMat.uniforms.uTime.value = elapsed;
-    foliageMat.uniforms.uMorph.value = morphCurrent;
+    foliageMat.uniforms.uWGather.value = formationWeights.gather;
+    foliageMat.uniforms.uWGalaxy.value = formationWeights.galaxy;
+    foliageMat.uniforms.uWSolar.value = formationWeights.solar;
+    foliageMat.uniforms.uWAtom.value = formationWeights.atom;
 
     // 2. Smooth palette color weights in shader
     PALETTE_KEYS.forEach((key) => {
@@ -1517,18 +1764,20 @@ export function createTreeScene(canvas, options = {}) {
 
     // Update user-hung 3D ornaments (staggered pop-in animation + galaxy float)
     const ornEase = morphCurrent * morphCurrent * (3 - 2 * morphCurrent);
+    // Fade hung ornaments subtly in solar/atom modes so planets/orbitals read cleanly
+    const ornVisFactor = Math.max(0.0, 1.0 - (formationWeights.solar + formationWeights.atom) * 0.92);
     for (let i = 0; i < hungOrnaments.length; i += 1) {
       const o = hungOrnaments[i];
       if (o.scaleProgress < 1) {
         o.scaleProgress = Math.min(1, o.scaleProgress + delta * (reducedMotion ? 8.0 : 4.2));
       }
-      if (o.scaleProgress <= 0) {
+      if (o.scaleProgress <= 0 || ornVisFactor < 0.04) {
         o.mesh.visible = false;
         continue;
       }
       o.mesh.visible = true;
       const pop = easeOutBack(o.scaleProgress);
-      o.mesh.scale.setScalar(o.baseScale * Math.max(0.01, pop) * (1 - ornEase * 0.2));
+      o.mesh.scale.setScalar(o.baseScale * Math.max(0.01, pop) * (1 - ornEase * 0.2) * ornVisFactor);
 
       tempPos.lerpVectors(o.treePos, o.galaxyPos, ornEase);
       if (ornEase > 0.01) {
@@ -1555,8 +1804,13 @@ export function createTreeScene(canvas, options = {}) {
       customTopperGroup.rotation.y = topperSpin;
     }
 
+    // Star topper fades softly into the Sun / Nucleus in solar / atom modes
+    const starModeScale = Math.max(0.02, 1.0 - formationWeights.solar * 0.78 - formationWeights.atom * 0.85);
+    starGroup.visible = starModeScale > 0.08;
     const starPulse = 1 + 0.08 * Math.sin(elapsed * 2.4) * motionScale;
-    const starScale = THREE.MathUtils.lerp(1.0, 1.24, morphCurrent);
+    const starScale = THREE.MathUtils.lerp(1.0, 1.24, morphCurrent) * starModeScale;
+    starMesh.scale.setScalar(Math.max(0.01, starModeScale));
+    if (customTopperGroup) customTopperGroup.scale.setScalar(Math.max(0.01, starModeScale));
     starMat.emissiveIntensity = (1.28 + 0.2 * Math.sin(elapsed * 2.4) * motionScale) * currentBrightness;
 
     const haloScaleFactor = (0.72 + 0.42 * currentBrightness) * starScale;
@@ -1586,8 +1840,12 @@ export function createTreeScene(canvas, options = {}) {
     const haloSizeAttr = bulbHalosGeo.getAttribute('aSize');
     const haloOpAttr = bulbHalosGeo.getAttribute('aOpacity');
 
+    const bulbVisScale = Math.max(0.0, 1.0 - (formationWeights.solar + formationWeights.atom) * 0.96);
+    bulbHalosPoints.visible = bulbVisScale > 0.04;
     for (let i = 0; i < bulbs.length; i += 1) {
       const b = bulbs[i];
+      b.mesh.visible = bulbVisScale > 0.04;
+      b.mesh.scale.setScalar(Math.max(0.01, bulbVisScale));
       b.material.color.lerp(b.targetColor, colorRate);
       b.material.emissive.lerp(b.targetColor, colorRate);
 
@@ -1760,21 +2018,21 @@ export function createTreeScene(canvas, options = {}) {
       return restoreStarTopper();
     },
     autoDecorate(opts) {
-      if (formation === 'galaxy') {
+      if (formation !== 'gather') {
         formation = 'gather';
         morphTarget = 0;
       }
       return autoDecorateImpl(opts);
     },
     hangOrnamentAuto(typeId) {
-      if (formation === 'galaxy') {
+      if (formation !== 'gather') {
         formation = 'gather';
         morphTarget = 0;
       }
       return hangOrnamentAutoImpl(typeId);
     },
     hangOrnamentAt(worldPoint, typeId) {
-      if (formation === 'galaxy') {
+      if (formation !== 'gather') {
         formation = 'gather';
         morphTarget = 0;
       }
@@ -1797,7 +2055,7 @@ export function createTreeScene(canvas, options = {}) {
       snapRing.visible = true;
     },
     hangOrnamentFromNormalized(normX, normY, typeId) {
-      if (formation === 'galaxy') {
+      if (formation !== 'gather') {
         formation = 'gather';
         morphTarget = 0;
       }
@@ -1848,8 +2106,9 @@ export function createTreeScene(canvas, options = {}) {
       return LIGHT_MODES[lightModeIndex];
     },
     setFormation(next) {
-      formation = next === 'galaxy' ? 'galaxy' : 'gather';
-      morphTarget = formation === 'galaxy' ? 1 : 0;
+      const valid = ['gather', 'galaxy', 'solar', 'atom'];
+      formation = valid.includes(next) ? next : 'gather';
+      morphTarget = formation === 'gather' ? 0 : 1;
       return formation;
     },
     setPalette(paletteId) {
