@@ -33,6 +33,7 @@ const btnGather = document.getElementById('btnGather');
 const btnGalaxy = document.getElementById('btnGalaxy');
 const btnSolar = document.getElementById('btnSolar');
 const btnAtom = document.getElementById('btnAtom');
+const btnSixSeven = document.getElementById('btnSixSeven');
 const btnAutoRotate = document.getElementById('btnAutoRotate');
 const btnResetView = document.getElementById('btnResetView');
 const paletteBtns = Array.from(document.querySelectorAll('[data-theme-btn]'));
@@ -511,12 +512,13 @@ function syncUIState(state, extra = {}) {
     btnLightMode.textContent = `燈串：${state.lightMode.label}`;
   }
 
-  // Formation buttons (聚攏 / 星河 / 太陽系 / 原子)
+  // Formation buttons (聚攏 / 星河 / 太陽系 / 原子 / 67)
   const formMap = [
     [btnGather, 'gather'],
     [btnGalaxy, 'galaxy'],
     [btnSolar, 'solar'],
     [btnAtom, 'atom'],
+    [btnSixSeven, 'sixSeven'],
   ];
   formMap.forEach(([btn, key]) => {
     if (!btn) return;
@@ -918,6 +920,7 @@ async function bootstrap() {
     if (btnGalaxy) btnGalaxy.addEventListener('click', () => actions.setFormation('galaxy'));
     if (btnSolar) btnSolar.addEventListener('click', () => actions.setFormation('solar'));
     if (btnAtom) btnAtom.addEventListener('click', () => actions.setFormation('atom'));
+    if (btnSixSeven) btnSixSeven.addEventListener('click', () => actions.setFormation('sixSeven'));
     if (btnAutoRotate) btnAutoRotate.addEventListener('click', () => actions.toggleAutoRotate());
     if (btnResetView) btnResetView.addEventListener('click', () => actions.resetAll());
 

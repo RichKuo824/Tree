@@ -29,6 +29,8 @@ const FLIP_TIMEOUT_MS = 2800;
 const FLIP_TARGET_COUNT = 3; // back-and-forth two full reversals (e.g. B->F->B->F)
 const FLIP_CROSS_DEADBAND = 0.12;
 const GALAXY_HOLD_SEC = 0.45;
+const SIX_SEVEN_HOLD_SEC = 0.22;
+const SIX_SEVEN_THUMB_RATIO = 0.85;
 
 function dist2D(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -190,6 +192,61 @@ export function isThumbIndexZoomHand(lms) {
   return idxExtended || spanRatio > 0.28;
 }
 
+/**
+ * "比 7" hand pose:
+ * - Index finger extended.
+ * - At least 2 of middle/ring/pinky curled.
+ * - Thumb clearly extended away from palm center/index MCP.
+ */
+export function isSevenHandPose(lms) {
+  if (!lms || lms.length < 21) return false;
+  const palmScale = getPalmScale(lms);
+  if (palmScale < 0.03) return false;
+
+  if (!isFingerExtended(lms, 6, 8, palmScale, true)) return false;
+
+  const curledOthers =
+    (isFingerCurled(lms, 10, 12, palmScale, true) ? 1 : 0) +
+    (isFingerCurled(lms, 14, 16, palmScale, true) ? 1 : 0) +
+    (isFingerCurled(lms, 18, 20, palmScale, true) ? 1 : 0);
+  if (curledOthers < 2) return false;
+
+  const thumbOut =
+    dist2D(lms[4], lms[5]) > palmScale * 0.42 ||
+    dist2D(lms[4], lms[0]) > palmScale * 0.85;
+  return thumbOut;
+}
+
+/**
+ * "67" two-hand pose detector:
+ * - Both hands form a "7" shape (index + thumb out, other fingers curled).
+ * - One index points UP (dirY < -0.35), the other points DOWN (dirY > +0.35).
+ * - Both thumb tips touch closely relative to palm size.
+ */
+export function isSixSevenPose(hA, hB) {
+  if (!isSevenHandPose(hA) || !isSevenHandPose(hB)) return false;
+  const palmA = getPalmScale(hA);
+  const palmB = getPalmScale(hB);
+  const avgPalm = (palmA + palmB) / 2;
+  if (avgPalm < 0.03) return false;
+
+  // Both thumbs touching closely (scale-relative)
+  const thumbDist = dist2D(hA[4], hB[4]);
+  if (thumbDist > avgPalm * SIX_SEVEN_THUMB_RATIO) return false;
+
+  // Normalized vertical direction of index finger (image Y grows downward)
+  const idxDirY = (h) => {
+    const dx = h[8].x - h[5].x;
+    const dy = h[8].y - h[5].y;
+    const len = Math.hypot(dx, dy);
+    return len > 0.01 ? dy / len : 0;
+  };
+  const dA = idxDirY(hA);
+  const dB = idxDirY(hB);
+  const oneUpOneDown = (dA < -0.35 && dB > 0.35) || (dA > 0.35 && dB < -0.35);
+  return oneUpOneDown;
+}
+
 export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
   const knob = createWristKnobController(initialKnobMode);
 
@@ -240,6 +297,9 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
   let galaxyExpandAccum = 0;
   let seenOpenWideDist = 0;
 
+  // "67" (two hands making 7, thumbs touching, one index up & one index down)
+  let sixSevenAccum = 0;
+
   const setStableLabel = (mode, label, nowMs, urgent = false) => {
     if (urgent || mode === displayedMode || nowMs - lastLabelChangeMs >= LABEL_MIN_HOLD_MS) {
       displayedMode = mode;
@@ -271,6 +331,7 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
     smoothHandDistVel = 0;
     galaxyExpandAccum = 0;
     seenOpenWideDist = 0;
+    sixSevenAccum = 0;
   };
 
   const resetAll = () => {
@@ -398,19 +459,16 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
 
       // =====================================================
       // PRIORITY 0: Two-Hand Formation Switching Gestures
-      // 1. 太陽系 (solar):  雙手手背來回翻轉兩次
-      // 2. 原子   (atom):   雙手食指與拇指放大
-      // 3. 星河   (galaxy): 雙手手心朝外慢慢移動
-      // 4. 聚攏   (gather): 雙手手心朝內緩慢移動直到合掌
+      // 0. 67     (sixSeven): 雙手比 7，一指朝上一指朝下，拇指相貼
+      // 1. 太陽系 (solar):    雙手手背來回翻轉兩次
+      // 2. 原子   (atom):     雙手食指與拇指放大
+      // 3. 星河   (galaxy):   雙手手心朝外慢慢移動
+      // 4. 聚攏   (gather):   雙手手心朝內緩慢移動直到合掌
       // =====================================================
-      if (safeHands.length >= 2 && !pinching && knob.getDebugState().state !== 'locked') {
+      if (safeHands.length >= 2 && !pinching) {
         const sorted = [safeHands[0], safeHands[1]].sort((a, b) => a[0].x - b[0].x);
         const hA = sorted[0];
         const hB = sorted[1];
-        const palmA = getPalmScale(hA);
-        const palmB = getPalmScale(hB);
-        const bothOpenSide = isOpenHandSideSafe(hA) && isOpenHandSideSafe(hB);
-        const bothZoom = !bothOpenSide && isThumbIndexZoomHand(hA) && isThumbIndexZoomHand(hB);
         const coolingDown = nowMs < formationCooldownUntil;
 
         const makeFormationResult = (formationChange, mode, label, urgent = false) => {
@@ -445,6 +503,27 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
             },
           };
         };
+
+        // --- Gesture 0: 67 模型 (checked BEFORE knob/atom so putting up 1st "7" won't block it) ---
+        if (!coolingDown && isSixSevenPose(hA, hB)) {
+          sixSevenAccum += dt;
+          formationOverlayActive = true;
+          zoomActive = false;
+          if (sixSevenAccum >= SIX_SEVEN_HOLD_SEC) {
+            resetFormationTrackers();
+            formationCooldownUntil = nowMs + FORMATION_COOLDOWN_MS;
+            return makeFormationResult('sixSeven', 'formation', '6️⃣7️⃣ 已切換：67 模型', true);
+          }
+          return makeFormationResult(null, 'formation', '6️⃣7️⃣ 保持雙手比 7 貼拇指… → 67');
+        } else {
+          sixSevenAccum = Math.max(0, sixSevenAccum - dt * 1.5);
+        }
+
+        if (knob.getDebugState().state !== 'locked') {
+        const palmA = getPalmScale(hA);
+        const palmB = getPalmScale(hB);
+        const bothOpenSide = isOpenHandSideSafe(hA) && isOpenHandSideSafe(hB);
+        const bothZoom = !bothOpenSide && isThumbIndexZoomHand(hA) && isThumbIndexZoomHand(hB);
 
         // --- Gesture A: 原子模型 (two-hand thumb + index zoom out) ---
         if (bothZoom && !coolingDown) {
@@ -578,11 +657,13 @@ export function createGestureEngine(initialKnobMode = DEFAULT_KNOB_MODE) {
             if (nowMs - lastFlipMs > FLIP_TIMEOUT_MS) flipCount = 0;
           }
         }
+        } // end knob !== locked
       } else {
         prevHandDist = null;
         smoothHandDistVel = 0;
         galaxyExpandAccum = 0;
         zoomActive = false;
+        sixSevenAccum = 0;
         if (safeHands.length < 2) {
           seenOpenWideDist = 0;
           if (nowMs - lastFlipMs > FLIP_TIMEOUT_MS) {

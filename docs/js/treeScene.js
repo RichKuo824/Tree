@@ -447,6 +447,31 @@ export function createTreeScene(canvas, options = {}) {
   const atomOrbitMeta = new Float32Array(foliageCount * 4); // (shellIdx or -1 for nucleus, basePhase, speed, electronFlag)
   const atomColors = new Float32Array(foliageCount * 3);
 
+  // 2c. "67" Formation (bold 3D sculptural digits 6 & 7 + festive aura)
+  const sixSevenPositions = new Float32Array(foliageCount * 3);
+  const sixSevenColors = new Float32Array(foliageCount * 3);
+  const sixCols = [0x4285f4, 0x34a853, 0x42e8f5, 0xfbbc05].map((h) => new THREE.Color(h));
+  const sevenCols = [0xea4335, 0xfbbc05, 0xff7043, 0xfff176].map((h) => new THREE.Color(h));
+  const ssAuraCol = new THREE.Color(0x9ec5f8);
+
+  const sampleLine = (ax, ay, bx, by, spread) => {
+    const t = Math.random();
+    return [
+      ax + (bx - ax) * t + (Math.random() - 0.5) * spread,
+      ay + (by - ay) * t + (Math.random() - 0.5) * spread,
+      (Math.random() - 0.5) * spread * 1.4,
+    ];
+  };
+  const sampleArc = (cx, cy, r, a0, a1, spread) => {
+    const a = a0 + Math.random() * (a1 - a0);
+    const rr = r + (Math.random() - 0.5) * spread;
+    return [
+      cx + Math.cos(a) * rr,
+      cy + Math.sin(a) * rr,
+      (Math.random() - 0.5) * spread * 1.4,
+    ];
+  };
+
   // 8 planets around Sun: [orbitRadius, planetRadius, speed, baseAngle, colors[], hasRing]
   const SOLAR_PLANETS = [
     { r: 0.96, size: 0.08, speed: 1.55, angle: 0.4, cols: [0x9aa0a6, 0xc4beb4], ring: false },   // Mercury
@@ -613,6 +638,64 @@ export function createTreeScene(canvas, options = {}) {
       atomColors[i * 3 + 1] = electronCol.g;
       atomColors[i * 3 + 2] = electronCol.b;
     }
+
+    // --- "67" 3D Particle Sculpture (centered around y = 2.55) ---
+    const ssRoll = i / foliageCount;
+    if (ssRoll < 0.46) {
+      // Digit "6" on left side (x in ~[-2.1, -0.35], y in ~[1.2, 3.9])
+      const sub = Math.random();
+      let pt;
+      if (sub < 0.54) {
+        // Bold lower closed loop
+        pt = sampleArc(-1.26, 2.02, 0.72, 0, Math.PI * 2, 0.23);
+      } else {
+        // Graceful curved upper spine sweeping into the left side of the loop
+        const u = Math.random();
+        const x = -1.98 + 1.38 * Math.pow(u, 0.85) + (u < 0.2 ? 0.08 * (0.2 - u) : 0);
+        const y = 2.02 + Math.sin(u * Math.PI * 0.56) * 1.72;
+        pt = [
+          x + (Math.random() - 0.5) * 0.23,
+          y + (Math.random() - 0.5) * 0.23,
+          (Math.random() - 0.5) * 0.34,
+        ];
+      }
+      sixSevenPositions[i * 3] = pt[0];
+      sixSevenPositions[i * 3 + 1] = pt[1];
+      sixSevenPositions[i * 3 + 2] = pt[2];
+      const c = sixCols[i % sixCols.length];
+      sixSevenColors[i * 3] = c.r;
+      sixSevenColors[i * 3 + 1] = c.g;
+      sixSevenColors[i * 3 + 2] = c.b;
+    } else if (ssRoll < 0.86) {
+      // Digit "7" on right side (x in ~[0.35, 2.15], y in ~[1.2, 3.9])
+      const sub = Math.random();
+      let pt;
+      if (sub < 0.38) {
+        // Crisp horizontal top bar
+        pt = sampleLine(0.36, 3.68, 2.06, 3.68, 0.23);
+      } else {
+        // Bold diagonal stem
+        pt = sampleLine(2.02, 3.64, 0.84, 1.30, 0.24);
+      }
+      sixSevenPositions[i * 3] = pt[0];
+      sixSevenPositions[i * 3 + 1] = pt[1];
+      sixSevenPositions[i * 3 + 2] = pt[2];
+      const c = sevenCols[i % sevenCols.length];
+      sixSevenColors[i * 3] = c.r;
+      sixSevenColors[i * 3 + 1] = c.g;
+      sixSevenColors[i * 3 + 2] = c.b;
+    } else {
+      // Soft halo sparkles floating around "67"
+      const ang = Math.random() * Math.PI * 2;
+      const radX = 2.4 + Math.random() * 1.1;
+      const radY = 1.3 + Math.random() * 0.9;
+      sixSevenPositions[i * 3] = Math.cos(ang) * radX;
+      sixSevenPositions[i * 3 + 1] = 2.55 + Math.sin(ang) * radY;
+      sixSevenPositions[i * 3 + 2] = (Math.random() - 0.5) * 1.4;
+      sixSevenColors[i * 3] = ssAuraCol.r;
+      sixSevenColors[i * 3 + 1] = ssAuraCol.g;
+      sixSevenColors[i * 3 + 2] = ssAuraCol.b;
+    }
   }
 
   const foliageGeo = new THREE.BufferGeometry();
@@ -624,6 +707,8 @@ export function createTreeScene(canvas, options = {}) {
   foliageGeo.setAttribute('aAtomOffset', new THREE.BufferAttribute(atomLocalOffsets, 3));
   foliageGeo.setAttribute('aAtomOrbit', new THREE.BufferAttribute(atomOrbitMeta, 4));
   foliageGeo.setAttribute('aAtomColor', new THREE.BufferAttribute(atomColors, 3));
+  foliageGeo.setAttribute('aSixSevenPos', new THREE.BufferAttribute(sixSevenPositions, 3));
+  foliageGeo.setAttribute('aSixSevenColor', new THREE.BufferAttribute(sixSevenColors, 3));
   foliageGeo.setAttribute('aColorClassic', new THREE.BufferAttribute(colorsClassic, 3));
   foliageGeo.setAttribute('aColorChampagne', new THREE.BufferAttribute(colorsChampagne, 3));
   foliageGeo.setAttribute('aColorAurora', new THREE.BufferAttribute(colorsAurora, 3));
@@ -638,6 +723,7 @@ export function createTreeScene(canvas, options = {}) {
       uWGalaxy: { value: 0 },
       uWSolar: { value: 0 },
       uWAtom: { value: 0 },
+      uWSixSeven: { value: 0 },
       uWClassic: { value: 1 },
       uWChampagne: { value: 0 },
       uWAurora: { value: 0 },
@@ -652,6 +738,8 @@ export function createTreeScene(canvas, options = {}) {
       attribute vec3 aAtomOffset;
       attribute vec4 aAtomOrbit;
       attribute vec3 aAtomColor;
+      attribute vec3 aSixSevenPos;
+      attribute vec3 aSixSevenColor;
       attribute vec3 aColorClassic;
       attribute vec3 aColorChampagne;
       attribute vec3 aColorAurora;
@@ -667,6 +755,7 @@ export function createTreeScene(canvas, options = {}) {
       uniform float uWGalaxy;
       uniform float uWSolar;
       uniform float uWAtom;
+      uniform float uWSixSeven;
       uniform float uWClassic;
       uniform float uWChampagne;
       uniform float uWAurora;
@@ -689,9 +778,16 @@ export function createTreeScene(canvas, options = {}) {
           aColorChampagne * uWChampagne +
           aColorAurora * uWAurora;
 
-        // Blend theme color with authentic Solar System / Atom colors
+        // Blend theme color with Solar System / Atom / 67 colors
         vec3 themeOrGalaxy = baseThemeColor * (uWGather + uWGalaxy);
-        vColor = clamp(themeOrGalaxy + aSolarColor * uWSolar + aAtomColor * uWAtom, 0.0, 1.0);
+        vColor = clamp(
+          themeOrGalaxy +
+          aSolarColor * uWSolar +
+          aAtomColor * uWAtom +
+          aSixSevenColor * uWSixSeven,
+          0.0,
+          1.0
+        );
 
         vec3 center = vec3(0.0, 2.55, 0.0);
 
@@ -729,20 +825,32 @@ export function createTreeScene(canvas, options = {}) {
         }
         vec3 atomP = center + aRel;
 
-        // Smooth 4-way morph blend
-        float wSum = max(0.0001, uWGather + uWGalaxy + uWSolar + uWAtom);
-        vec3 pos = (treeP * uWGather + galP * uWGalaxy + solP * uWSolar + atomP * uWAtom) / wSum;
+        // 5. "67" 3D Sculpture (subtle breathing float)
+        vec3 ssP = aSixSevenPos;
+        ssP.y += sin(uTime * 2.1 + aPhase * 0.3) * 0.045 * uMotionScale;
+        ssP.z += cos(uTime * 1.6 + aPhase * 0.5) * 0.03 * uMotionScale;
+
+        // Smooth 5-way morph blend
+        float wSum = max(0.0001, uWGather + uWGalaxy + uWSolar + uWAtom + uWSixSeven);
+        vec3 pos = (
+          treeP * uWGather +
+          galP * uWGalaxy +
+          solP * uWSolar +
+          atomP * uWAtom +
+          ssP * uWSixSeven
+        ) / wSum;
 
         // Gentle transition swirl when moving between formations
         float nonTree = clamp(1.0 - uWGather, 0.0, 1.0);
-        float midTrans = max(0.0, 1.0 - max(max(uWGather, uWGalaxy), max(uWSolar, uWAtom)));
+        float maxW = max(max(uWGather, uWGalaxy), max(max(uWSolar, uWAtom), uWSixSeven));
+        float midTrans = max(0.0, 1.0 - maxW);
         float swirl = midTrans * 1.4 * uMotionScale;
         float scs = cos(swirl); float ssn = sin(swirl);
         pos.xz = vec2(pos.x * scs - pos.z * ssn, pos.x * ssn + pos.z * scs);
 
         float shimmer = sin(uTime * 1.9 + aPhase) * uMotionScale;
         float electronBoost = (aAtomOrbit.w > 0.5 ? uWAtom * 0.55 : 0.0);
-        float sizeScale = mix(1.0, 1.15, nonTree) * (1.0 + electronBoost) * (1.0 + 0.13 * shimmer);
+        float sizeScale = mix(1.0, 1.18, nonTree) * (1.0 + electronBoost) * (1.0 + 0.13 * shimmer);
 
         vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
         gl_PointSize = min(42.0, aSize * sizeScale * uPixelRatio * (8.2 / max(1.5, -mvPosition.z)));
@@ -1539,9 +1647,9 @@ export function createTreeScene(canvas, options = {}) {
   let snowFallOffset = 0;
   let snowWindOffset = 0;
 
-  let formation = 'gather'; // 'gather' | 'galaxy' | 'solar' | 'atom'
-  const FORMATION_KEYS = ['gather', 'galaxy', 'solar', 'atom'];
-  const formationWeights = { gather: 1, galaxy: 0, solar: 0, atom: 0 };
+  let formation = 'gather'; // 'gather' | 'galaxy' | 'solar' | 'atom' | 'sixSeven'
+  const FORMATION_KEYS = ['gather', 'galaxy', 'solar', 'atom', 'sixSeven'];
+  const formationWeights = { gather: 1, galaxy: 0, solar: 0, atom: 0, sixSeven: 0 };
   let morphCurrent = 0;
   let morphTarget = 0;
 
@@ -1709,6 +1817,7 @@ export function createTreeScene(canvas, options = {}) {
     foliageMat.uniforms.uWGalaxy.value = formationWeights.galaxy;
     foliageMat.uniforms.uWSolar.value = formationWeights.solar;
     foliageMat.uniforms.uWAtom.value = formationWeights.atom;
+    foliageMat.uniforms.uWSixSeven.value = formationWeights.sixSeven;
 
     // 2. Smooth palette color weights in shader
     PALETTE_KEYS.forEach((key) => {
@@ -1765,7 +1874,10 @@ export function createTreeScene(canvas, options = {}) {
     // Update user-hung 3D ornaments (staggered pop-in animation + galaxy float)
     const ornEase = morphCurrent * morphCurrent * (3 - 2 * morphCurrent);
     // Fade hung ornaments subtly in solar/atom modes so planets/orbitals read cleanly
-    const ornVisFactor = Math.max(0.0, 1.0 - (formationWeights.solar + formationWeights.atom) * 0.92);
+    const ornVisFactor = Math.max(
+      0.0,
+      1.0 - (formationWeights.solar + formationWeights.atom + formationWeights.sixSeven) * 0.95
+    );
     for (let i = 0; i < hungOrnaments.length; i += 1) {
       const o = hungOrnaments[i];
       if (o.scaleProgress < 1) {
@@ -1805,7 +1917,10 @@ export function createTreeScene(canvas, options = {}) {
     }
 
     // Star topper fades softly into the Sun / Nucleus in solar / atom modes
-    const starModeScale = Math.max(0.02, 1.0 - formationWeights.solar * 0.78 - formationWeights.atom * 0.85);
+    const starModeScale = Math.max(
+      0.02,
+      1.0 - formationWeights.solar * 0.78 - formationWeights.atom * 0.85 - formationWeights.sixSeven * 0.96
+    );
     starGroup.visible = starModeScale > 0.08;
     const starPulse = 1 + 0.08 * Math.sin(elapsed * 2.4) * motionScale;
     const starScale = THREE.MathUtils.lerp(1.0, 1.24, morphCurrent) * starModeScale;
@@ -1840,7 +1955,10 @@ export function createTreeScene(canvas, options = {}) {
     const haloSizeAttr = bulbHalosGeo.getAttribute('aSize');
     const haloOpAttr = bulbHalosGeo.getAttribute('aOpacity');
 
-    const bulbVisScale = Math.max(0.0, 1.0 - (formationWeights.solar + formationWeights.atom) * 0.96);
+    const bulbVisScale = Math.max(
+      0.0,
+      1.0 - (formationWeights.solar + formationWeights.atom + formationWeights.sixSeven) * 0.98
+    );
     bulbHalosPoints.visible = bulbVisScale > 0.04;
     for (let i = 0; i < bulbs.length; i += 1) {
       const b = bulbs[i];
@@ -2106,7 +2224,7 @@ export function createTreeScene(canvas, options = {}) {
       return LIGHT_MODES[lightModeIndex];
     },
     setFormation(next) {
-      const valid = ['gather', 'galaxy', 'solar', 'atom'];
+      const valid = ['gather', 'galaxy', 'solar', 'atom', 'sixSeven'];
       formation = valid.includes(next) ? next : 'gather';
       morphTarget = formation === 'gather' ? 0 : 1;
       return formation;
