@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="classic">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gesture Tree｜掌心聖誕</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E"
+  />
+  <meta
+    name="description"
+    content="結合 GDG 四色風格、聖誕節與未來手勢互動的 3D 粒子聖誕樹網站。"
+  />
+
+  <!-- Clean fonts with system Traditional Chinese fallbacks -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="./styles.css" />
+
+  <!-- Pin exact compatible Three.js version (never use latest) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body data-theme="classic">
+  <!-- Smooth cross-fading theme backdrops (no abrupt gradient snaps) -->
+  <div class="theme-backdrop backdrop-classic" aria-hidden="true"></div>
+  <div class="theme-backdrop backdrop-champagne" aria-hidden="true"></div>
+  <div class="theme-backdrop backdrop-aurora" aria-hidden="true"></div>
+
+  <!-- Subtle background ambient layer: snowflakes & code brackets -->
+  <div class="ambient-layer" id="ambientLayer" aria-hidden="true"></div>
+
+  <!-- Top four-color Christmas string lights -->
+  <div class="top-lights" aria-hidden="true">
+    <svg class="light-wire" viewBox="0 0 1440 60" preserveAspectRatio="none">
+      <path
+        d="M0,8 Q240,54 480,10 Q720,54 960,10 Q1200,54 1440,8"
+        fill="none"
+        class="light-wire-path"
+        stroke-width="2"
+      />
+    </svg>
+    <div class="light-bulbs" id="topLightBulbs"></div>
+  </div>
+
+  <div class="page-shell">
+    <!-- Brand header -->
+    <header class="site-header">
+      <div class="brand-badge">
+        <span class="geo-mark" aria-hidden="true">
+          <span class="geo-dot dot-blue"></span>
+          <span class="geo-dot dot-red"></span>
+          <span class="geo-dot dot-yellow"></span>
+          <span class="geo-dot dot-green"></span>
+        </span>
+        <span class="brand-badge-text">掌心聖誕 · 互動體驗</span>
+        <span class="code-tag" aria-hidden="true">&lt;/&gt;</span>
+      </div>
+
+      <h1 class="site-title">
+        <span class="title-bracket bracket-left" aria-hidden="true">&lt;</span>
+        Gesture Tree
+        <span class="title-bracket bracket-right" aria-hidden="true">/&gt;</span>
+      </h1>
+      <p class="site-subtitle">打造你的互動聖誕樹</p>
+      <div class="accent-bar" aria-hidden="true">
+        <span class="bar-blue"></span>
+        <span class="bar-red"></span>
+        <span class="bar-yellow"></span>
+        <span class="bar-green"></span>
+      </div>
+    </header>
+
+    <!-- Main 3-zone layout: Left Tray | Center 3D Tree Hero | Right Gesture Preview -->
+    <div class="workspace">
+      <!-- Left active panel: Ornament Tray -->
+      <aside class="side-panel panel-left is-active-panel" aria-label="裝飾盤">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="14" r="7" />
+                <path d="M9.5 7h5l-1-3h-3l-1 3Z" />
+                <path d="M12 2v2" />
+              </svg>
+            </span>
+            <h2>裝飾盤</h2>
+          </div>
+          <span class="stage-pill" id="ornamentCountPill">0 / 24</span>
+        </div>
+
+        <p class="panel-desc" id="ornamentHint">
+          先選一個飾品，再點聖誕樹掛上，或按「自動掛上」。
+        </p>
+
+        <div class="slot-grid" id="ornamentTray" role="group" aria-label="選擇裝飾品">
+          <button type="button" class="slot-card ornament-btn is-selected" data-ornament="bauble" aria-pressed="true">
+            <span class="slot-shape shape-red" aria-hidden="true"></span>
+            <span class="slot-label">聖誕球</span>
+          </button>
+          <button type="button" class="slot-card ornament-btn" data-ornament="star" aria-pressed="false">
+            <span class="slot-emoji" aria-hidden="true">⭐</span>
+            <span class="slot-label">星星</span>
+          </button>
+          <button type="button" class="slot-card ornament-btn" data-ornament="bell" aria-pressed="false">
+            <span class="slot-emoji" aria-hidden="true">🔔</span>
+            <span class="slot-label">鈴鐺</span>
+          </button>
+          <button type="button" class="slot-card ornament-btn" data-ornament="candyCane" aria-pressed="false">
+            <span class="slot-emoji" aria-hidden="true">🍬</span>
+            <span class="slot-label">糖果拐杖</span>
+          </button>
+          <button type="button" class="slot-card ornament-btn" data-ornament="gingerbread" aria-pressed="false">
+            <span class="slot-emoji" aria-hidden="true">🍪</span>
+            <span class="slot-label">薑餅人</span>
+          </button>
+          <button type="button" class="slot-card ornament-btn" data-ornament="stocking" aria-pressed="false">
+            <span class="slot-emoji" aria-hidden="true">🧦</span>
+            <span class="slot-label">小襪子</span>
+          </button>
+        </div>
+
+        <!-- Custom local image upload -> 3D ornament or topper -->
+        <div class="custom-upload-box">
+          <input
+            type="file"
+            id="customImageInput"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
+          />
+          <button type="button" class="ctrl-btn custom-upload-btn" id="btnUploadImage">
+            上傳自訂圖片
+          </button>
+          <div class="custom-preview-row is-hidden" id="customPreviewRow">
+            <img id="customThumbImg" class="custom-thumb" alt="自訂圖片縮圖" />
+            <div class="custom-preview-actions">
+              <button
+                type="button"
+                class="ctrl-btn mini-btn ornament-btn"
+                id="btnSelectCustomOrnament"
+                data-ornament="custom"
+                aria-pressed="false"
+              >
+                當裝飾
+              </button>
+              <button
+                type="button"
+                class="ctrl-btn mini-btn"
+                id="btnToggleTopper"
+                aria-pressed="false"
+              >
+                放頂端
+              </button>
+            </div>
+          </div>
+          <span class="custom-mode-hint" id="customModeHint">
+            僅本機轉為 3D 相框／去背吊飾，不上傳
+          </span>
+        </div>
+
+        <div class="tray-actions">
+          <button type="button" class="ctrl-btn tray-btn-primary" id="btnAutoHang">
+            自動掛上
+          </button>
+          <button type="button" class="ctrl-btn tray-btn-auto" id="btnOpenAutoDecor">
+            自動裝飾
+          </button>
+          <button type="button" class="ctrl-btn tray-btn-clear" id="btnClearOrnaments">
+            清除裝飾
+          </button>
+        </div>
+
+        <div class="panel-status" id="ornamentStatus" role="status" aria-live="polite">
+          已選取：聖誕球 · 點樹上即可掛上
+        </div>
+      </aside>
+
+      <!-- Center Hero: Interactive 3D Particle Christmas Tree -->
+      <main class="tree-stage" aria-label="3D 互動聖誕樹主舞台">
+        <div class="canvas-wrapper" id="treeContainer">
+          <!-- Loading overlay shown briefly before WebGL renders -->
+          <div class="scene-status" id="sceneLoading">
+            <div class="loading-dots" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </div>
+            <p>正在點亮聖誕樹粒子...</p>
+          </div>
+
+          <!-- Graceful error fallback (offline / WebGL unavailable) -->
+          <div class="scene-status scene-error is-hidden" id="sceneError" role="alert">
+            <p class="error-title">暫時無法載入 3D 聖誕樹</p>
+            <p class="error-desc" id="sceneErrorDetail">
+              請確認瀏覽器支援 WebGL 並連上網路後重新整理頁面。
+            </p>
+          </div>
+
+          <canvas id="treeCanvas" aria-label="可左右拖曳旋轉的 3D 粒子聖誕樹"></canvas>
+
+          <!-- Floating ghost ornament preview during pinch gesture -->
+          <div class="pinch-ghost is-hidden" id="pinchGhost" aria-hidden="true">
+            <span class="pinch-ghost-icon" id="pinchGhostIcon">🔴</span>
+          </div>
+
+          <!-- Subtle corner bracket ornaments around the hero stage -->
+          <span class="corner-mark tl" aria-hidden="true">{</span>
+          <span class="corner-mark tr" aria-hidden="true">}</span>
+          <span class="corner-mark bl" aria-hidden="true">[</span>
+          <span class="corner-mark br" aria-hidden="true">]</span>
+        </div>
+
+        <!-- Bottom Scene Control Bar (isolated from canvas pointer events) -->
+        <section class="scene-dock" id="sceneDock" aria-label="場景控制列">
+          <!-- Primary action buttons -->
+          <div class="dock-row dock-actions">
+            <button
+              type="button"
+              class="ctrl-btn is-active"
+              id="btnSnow"
+              aria-pressed="true"
+            >
+              <span class="btn-dot dot-snow" aria-hidden="true"></span>
+              <span class="btn-label">下雪：開</span>
+            </button>
+
+            <button
+              type="button"
+              class="ctrl-btn is-active"
+              id="btnLights"
+              aria-pressed="true"
+            >
+              <span class="btn-dot dot-light" aria-hidden="true"></span>
+              <span class="btn-label">點燈：標準</span>
+            </button>
+
+            <button
+              type="button"
+              class="ctrl-btn"
+              id="btnLightMode"
+            >
+              燈串：流光
+            </button>
+
+            <div class="segmented-group" role="group" aria-label="粒子形態切換">
+              <button
+                type="button"
+                class="ctrl-btn seg-btn is-active"
+                id="btnGather"
+                aria-pressed="true"
+              >
+                聚攏
+              </button>
+              <button
+                type="button"
+                class="ctrl-btn seg-btn"
+                id="btnGalaxy"
+                aria-pressed="false"
+              >
+                星河
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="ctrl-btn is-active"
+              id="btnAutoRotate"
+              aria-pressed="true"
+            >
+              自動旋轉
+            </button>
+
+            <button
+              type="button"
+              class="ctrl-btn"
+              id="btnSound"
+              aria-pressed="false"
+            >
+              音效：關
+            </button>
+
+            <button
+              type="button"
+              class="ctrl-btn btn-blind-box"
+              id="btnOpenBlindBox"
+            >
+              🎁 驚喜盲盒
+            </button>
+
+            <button
+              type="button"
+              class="ctrl-btn"
+              id="btnOpenGuide"
+            >
+              怎麼玩
+            </button>
+
+            <button
+              type="button"
+              class="ctrl-btn btn-reset"
+              id="btnResetView"
+            >
+              重設
+            </button>
+          </div>
+
+          <!-- Palette selector + drag hint -->
+          <div class="dock-row dock-meta">
+            <div class="palette-group" role="group" aria-label="場景配色">
+              <span class="group-label">配色</span>
+              <button
+                type="button"
+                class="palette-btn is-active"
+                data-theme-btn="classic"
+                aria-pressed="true"
+              >
+                <span class="swatch swatch-classic" aria-hidden="true"></span>
+                經典聖誕
+              </button>
+              <button
+                type="button"
+                class="palette-btn"
+                data-theme-btn="champagne"
+                aria-pressed="false"
+              >
+                <span class="swatch swatch-champagne" aria-hidden="true"></span>
+                香檳星光
+              </button>
+              <button
+                type="button"
+                class="palette-btn"
+                data-theme-btn="aurora"
+                aria-pressed="false"
+              >
+                <span class="swatch swatch-aurora" aria-hidden="true"></span>
+                極光雪夜
+              </button>
+            </div>
+
+            <span class="drag-hint">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m9 8-4 4 4 4" />
+                <path d="m15 8 4 4-4 4" />
+              </svg>
+              <span class="hint-desktop">左右拖曳旋轉 · 點樹掛飾</span>
+              <span class="hint-mobile">滑動旋轉 · 點樹掛飾</span>
+            </span>
+          </div>
+        </section>
+
+        <!-- Wish & Christmas Card Export Bar -->
+        <section class="wish-card-bar" id="wishBar" aria-label="寄一個願望與保存聖誕卡">
+          <form class="wish-form" id="wishForm" novalidate>
+            <label for="wishInput" class="wish-label">
+              寄一個願望
+              <span class="wish-counter" id="wishCounter">0 / 60</span>
+            </label>
+            <div class="wish-input-row">
+              <input
+                type="text"
+                id="wishInput"
+                class="wish-input"
+                placeholder="寫下你的聖誕願望（支援繁中與 emoji 🎄）"
+                autocomplete="off"
+                enterkeyhint="done"
+              />
+              <button type="submit" class="ctrl-btn wish-submit-btn" id="btnSaveWish">
+                保存願望
+              </button>
+              <button type="button" class="ctrl-btn card-export-btn" id="btnOpenCard">
+                保存聖誕卡
+              </button>
+            </div>
+          </form>
+          <div class="wish-display is-hidden" id="wishDisplay" role="status" aria-live="polite">
+            <span class="wish-display-tag">已保存願望</span>
+            <span class="wish-display-text" id="wishDisplayText"></span>
+          </div>
+        </section>
+      </main>
+
+      <!-- Right active panel: Gesture Preview (Camera + Hand Landmarker) -->
+      <aside class="side-panel panel-right is-active-panel" aria-label="手勢辨識預覽區">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="panel-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 11V6a2 2 0 0 0-4 0v4" />
+                <path d="M14 10V4a2 2 0 0 0-4 0v6" />
+                <path d="M10 10.5V5a2 2 0 0 0-4 0v9" />
+                <path d="M18 11a2 2 0 0 1 4 0v3a8 8 0 0 1-8 8h-2a8 8 0 0 1-8-8v-2" />
+              </svg>
+            </span>
+            <h2>手勢預覽</h2>
+          </div>
+          <span class="stage-pill" id="handDelegatePill">本機</span>
+        </div>
+
+        <p class="panel-desc">
+          僅於本機辨識手部骨架（最多 2 隻手），不會上傳影像。
+        </p>
+
+        <div class="gesture-tip-badge" id="gestureTipBadge" data-mode="idle" role="status" aria-live="polite">
+          <span class="tip-icon" id="gestureTipIcon" aria-hidden="true">☝️</span>
+          <span id="gestureTipText">食指豎起，輕轉手腕</span>
+        </div>
+
+        <div class="camera-stage" id="cameraPreviewContainer">
+          <video
+            id="cameraVideo"
+            class="camera-video is-hidden"
+            playsinline
+            muted
+            autoplay
+          ></video>
+          <canvas
+            id="handOverlayCanvas"
+            class="camera-overlay"
+            aria-label="手部骨架與四色關節點疊加層"
+          ></canvas>
+          <div class="camera-idle-placeholder" id="cameraIdlePlaceholder">
+            <div class="camera-placeholder-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="m2 2 20 20" />
+                <path d="M7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14" />
+                <path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v7.5" />
+                <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+              </svg>
+            </div>
+            <span class="camera-status-title">尚未開啟攝影機</span>
+            <span class="camera-status-sub">按下下方按鈕才會要求權限</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="ctrl-btn gesture-toggle-btn"
+          id="btnToggleGesture"
+          aria-pressed="false"
+        >
+          開啟手勢魔法
+        </button>
+
+        <div class="hand-status-bar" id="handStatusBar" data-state="idle" role="status" aria-live="polite">
+          <span class="hand-status-dot" aria-hidden="true"></span>
+          <span class="hand-status-text" id="handStatusText">尚未開啟</span>
+        </div>
+
+        <div class="knob-mode-box">
+          <div class="knob-mode-header">
+            <span>旋轉靈敏度</span>
+            <span class="knob-state-pill" id="knobStatePill">待機</span>
+          </div>
+          <div class="knob-mode-group" role="group" aria-label="手腕旋鈕靈敏度">
+            <button type="button" class="ctrl-btn seg-btn knob-mode-btn is-active" data-knob-mode="relaxed" aria-pressed="true">輕鬆</button>
+            <button type="button" class="ctrl-btn seg-btn knob-mode-btn" data-knob-mode="standard" aria-pressed="false">標準</button>
+            <button type="button" class="ctrl-btn seg-btn knob-mode-btn" data-knob-mode="precise" aria-pressed="false">精準</button>
+          </div>
+        </div>
+
+        <p class="camera-privacy-note">
+          提醒：攝影機需透過 <strong>HTTPS</strong> 或 <strong>localhost</strong> 開啟，無法直接用 <code>file://</code> 使用。
+        </p>
+
+        <div class="panel-footer-note">
+          <span class="mono-hint">tasks-vision@0.10.18 · max 2 hands</span>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="site-footer">
+      <span>Gesture Tree｜掌心聖誕</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span>以 Three.js 建置的互動 3D 聖誕體驗</span>
+    </footer>
+  </div>
+
+  <!-- Auto-Decorate Picker Modal -->
+  <div class="modal-backdrop is-hidden" id="autoDecorModal" role="dialog" aria-modal="true" aria-labelledby="autoDecorTitle">
+    <div class="modal-dialog modal-compact">
+      <div class="modal-header">
+        <div>
+          <h2 id="autoDecorTitle">自動隨機裝飾</h2>
+          <p class="modal-sub">挑選喜歡的飾品，系統會保持間距平均散佈到樹上</p>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseAutoDecor" aria-label="關閉自動裝飾設定">✕</button>
+      </div>
+      <div class="modal-body modal-form-body">
+        <div class="auto-decor-checks" id="autoDecorChecks">
+          <label class="check-pill"><input type="checkbox" value="bauble" checked />聖誕球</label>
+          <label class="check-pill"><input type="checkbox" value="star" checked />星星</label>
+          <label class="check-pill"><input type="checkbox" value="bell" checked />鈴鐺</label>
+          <label class="check-pill"><input type="checkbox" value="candyCane" checked />糖果拐杖</label>
+          <label class="check-pill"><input type="checkbox" value="gingerbread" checked />薑餅人</label>
+          <label class="check-pill"><input type="checkbox" value="stocking" checked />小襪子</label>
+          <label class="check-pill is-hidden" id="autoDecorCustomCheckLabel">
+            <input type="checkbox" value="custom" id="autoDecorCustomCheck" checked />自訂圖片
+          </label>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <label for="autoDecorMaxSlider">隨機數量上限</label>
+            <span class="wish-counter" id="autoDecorRangeText">隨機 6 ～ 16 個（上限 24）</span>
+          </div>
+          <input
+            type="range"
+            id="autoDecorMaxSlider"
+            class="decor-slider"
+            min="6"
+            max="24"
+            value="16"
+          />
+        </div>
+
+        <label class="replace-toggle">
+          <input type="checkbox" id="autoDecorReplace" checked />
+          <span>先清除現有裝飾再重新佈置</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="ctrl-btn" id="btnCancelAutoDecor">取消</button>
+        <button type="button" class="ctrl-btn btn-download" id="btnRunAutoDecor">開始隨機裝飾</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Surprise Blind Box Modal (3-tap unwrap + collectible gift cards) -->
+  <div class="modal-backdrop is-hidden" id="blindBoxModal" role="dialog" aria-modal="true" aria-labelledby="blindBoxTitle">
+    <div class="modal-dialog modal-blind-box">
+      <div class="modal-header">
+        <div>
+          <h2 id="blindBoxTitle">🎁 聖誕驚喜盲盒</h2>
+          <p class="modal-sub" id="blindBoxSub">點三下拆開禮物 · 已收集 0 / 7</p>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseBlindBox" aria-label="關閉聖誕驚喜盲盒">✕</button>
+      </div>
+
+      <!-- View 1: 3-tap unwrap stage -->
+      <div class="modal-body blind-box-body" id="blindBoxUnwrapView">
+        <div class="gift-stage" id="giftStage" role="button" tabindex="0" aria-label="點擊三次拆開聖誕盲盒">
+          <div class="gift-burst" id="giftBurst" aria-hidden="true"></div>
+          <div class="gift-box" id="giftBox">
+            <div class="gift-lid">
+              <span class="gift-bow" aria-hidden="true">🎀</span>
+            </div>
+            <div class="gift-base">
+              <span class="gift-ribbon-v" aria-hidden="true"></span>
+              <span class="gift-ribbon-h" aria-hidden="true"></span>
+              <span class="gift-question" aria-hidden="true">?</span>
+            </div>
+          </div>
+        </div>
+        <div class="tap-progress" id="tapProgress" aria-label="拆禮物進度">
+          <span class="tap-dot"></span>
+          <span class="tap-dot"></span>
+          <span class="tap-dot"></span>
+        </div>
+        <p class="blind-box-prompt" id="blindBoxPrompt">準備好了嗎？點三下拆開你的工程師聖誕驚喜！</p>
+        <button type="button" class="ctrl-btn btn-unwrap" id="btnTapUnwrap">
+          點我拆禮物（0 / 3）
+        </button>
+      </div>
+
+      <!-- View 2: Revealed gift card -->
+      <div class="modal-body blind-box-reveal is-hidden" id="blindBoxRevealView">
+        <div class="reveal-badge-row">
+          <span class="reveal-pill" id="revealStatusPill">NEW！獲得新禮物</span>
+          <span class="wish-counter" id="revealCountText">收集 1 / 7</span>
+        </div>
+        <img id="giftCardPreviewImg" class="gift-card-img" alt="聖誕驚喜盲盒禮物卡預覽" />
+      </div>
+
+      <!-- View 3: My Collection (7 gifts) -->
+      <div class="modal-body blind-box-collection is-hidden" id="blindBoxCollectionView">
+        <div class="collection-summary" id="collectionSummary">已收集 0 / 7 · 集滿前優先抽到未收集款式</div>
+        <div class="collection-grid" id="collectionGrid"></div>
+      </div>
+
+      <div class="modal-footer blind-box-footer">
+        <button type="button" class="ctrl-btn" id="btnShowCollection">我的收藏</button>
+        <button type="button" class="ctrl-btn is-hidden" id="btnBackToUnwrap">再開一份</button>
+        <a
+          id="btnDownloadGiftCard"
+          class="ctrl-btn btn-download is-hidden"
+          href="#"
+          download="gesture-tree-gift.png"
+        >
+          下載禮物卡
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- How To Play Guide Modal -->
+  <div class="modal-backdrop is-hidden" id="guideModal" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+    <div class="modal-dialog modal-guide">
+      <div class="modal-header">
+        <div>
+          <h2 id="guideModalTitle">怎麼玩｜Gesture Tree</h2>
+          <p class="modal-sub">所有手勢都有對應的滑鼠／按鈕替代操作</p>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseGuide" aria-label="關閉玩法說明">✕</button>
+      </div>
+      <div class="modal-body guide-body">
+        <section class="guide-section">
+          <h3>✋ 四種手勢魔法（按「開啟手勢魔法」啟用）</h3>
+          <p class="guide-priority">優先順序：<strong>捏合掛飾 ＞ 食指旋鈕 ＞ 握拳切燈 ／ 張掌風雪</strong></p>
+          <ul class="guide-list">
+            <li><strong>🤏 捏合掛飾：</strong>拇指與食指捏合拿起目前選取的裝飾，移動到樹旁放開即自動吸附掛上；期間暫停旋轉與切燈。</li>
+            <li><strong>☝️ 食指旋鈕：</strong>豎起食指、其餘三指收起，輕轉手腕即可連續正反旋轉聖誕樹。</li>
+            <li><strong>✊ 握拳切燈：</strong>先張開手再短暫握拳，即可切換燈光亮度（放開保持，持續握拳只觸發一次）。</li>
+            <li><strong>🖐️ 張掌風雪：</strong>張開手掌，手越高雪越大；左右揮動可控制風向，離開畫面後平順恢復原設定。</li>
+          </ul>
+        </section>
+        <section class="guide-section">
+          <h3>🎄 按鈕與日常玩法</h3>
+          <ul class="guide-list">
+            <li><strong>拖曳與點樹：</strong>左右拖曳旋轉視角；選取左側飾品或上傳圖片後，點樹即可掛上。</li>
+            <li><strong>場景控制：</strong>下方控制列可切換下雪、點燈、燈串模式、聚攏／星河變形與三種配色。</li>
+            <li><strong>🎁 聖誕驚喜盲盒：</strong>點三下拆禮物，內含 7 款限定祝福卡（集滿前優先抽未收集款式），可保存收藏與下載 PNG。</li>
+            <li><strong>願望與卡片：</strong>寫下 60 字願望（自動保存在本機），隨時生成 1200 × 1500 直式聖誕卡。</li>
+            <li><strong>音效開關：</strong>預設關閉，點擊「音效：關」開啟輕巧 Web Audio 音效（不使用麥克風）。</li>
+          </ul>
+        </section>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="ctrl-btn btn-download" id="btnGotItGuide">我知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portrait Christmas Card Preview Modal (1200 x 1500 PNG) -->
+  <div class="modal-backdrop is-hidden" id="cardModal" role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="cardModalTitle">聖誕卡預覽</h2>
+          <p class="modal-sub">1200 × 1500 直式 PNG（不含工具列與面板）</p>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseCard" aria-label="關閉預覽">✕</button>
+      </div>
+      <div class="modal-body">
+        <img id="cardPreviewImg" class="card-preview-img" alt="生成的 Gesture Tree 聖誕卡預覽圖" />
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="ctrl-btn" id="btnCancelCard">關閉</button>
+        <a
+          id="btnDownloadCard"
+          class="ctrl-btn btn-download"
+          href="#"
+          download="gesture-tree-card.png"
+        >
+          下載聖誕卡 PNG
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
