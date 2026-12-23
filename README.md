@@ -68,4 +68,4 @@ python -m http.server 8000 --directory docs
 ## 部署方式（GitHub Pages）
 
 - 發布來源：`main` 分支的 `/docs`
-- 線上網址：`https://RichKuo824.github.io/tree/`
+- 線上網址：`https://richkuo824.github.io/Tree/`
